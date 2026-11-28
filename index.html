@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>My File Finder</title>
+<link rel="manifest" href="manifest.json"><meta name="theme-color" content="#183a60"><link rel="apple-touch-icon" href="icon-192.png">
+<style>
+:root{--bg:#f4f6f8;--card:#fff;--ink:#17212b;--muted:#667085;--accent:#235d9f;--line:#e2e7ed}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px system-ui,-apple-system,Segoe UI,sans-serif}
+header{background:#183a60;color:#fff;padding:24px 18px 20px}header h1{margin:0 0 6px;font-size:24px}header p{margin:0;color:#d6e4f5}
+main{max-width:850px;margin:auto;padding:16px}.panel{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;margin-bottom:14px;box-shadow:0 2px 8px #10203008}
+input,select,textarea{width:100%;font:inherit;padding:11px 12px;border:1px solid #cbd5e1;border-radius:10px;background:white;color:var(--ink);margin:5px 0}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:10px}button{font:inherit;border:0;border-radius:10px;padding:11px 14px;background:var(--accent);color:white;font-weight:650;cursor:pointer;margin:5px 3px 0 0}button.secondary{background:#e9eef5;color:#22384f}button.danger{background:#b43b36}
+#search{font-size:18px;padding:14px} .item{border:1px solid var(--line);border-radius:12px;padding:13px;margin:10px 0;background:#fff}
+.item h3{margin:0 0 6px}.meta{color:var(--muted);font-size:14px}.num{font-weight:800;color:#235d9f;font-size:18px}
+.toolbar{display:flex;flex-wrap:wrap;gap:4px}.toolbar button{flex:1}
+small{color:var(--muted)}.empty{padding:24px;text-align:center;color:var(--muted)}
+@media(max-width:520px){.row{grid-template-columns:1fr}main{padding:12px}}
+</style></head>
+<body>
+<header><h1>📚 My File Finder</h1><p>Find a physical file by name, number, or shelf.</p></header>
+<main>
+<div class="panel">
+<input id="search" placeholder="🔎 Search file name, number, category, shelf…" oninput="render()">
+<div class="row"><select id="filter" onchange="render()"><option value="">All categories</option></select><select id="sort" onchange="render()"><option value="name">Sort: Name A–Z</option><option value="number">Sort: File number</option><option value="recent">Sort: Recently added</option></select></div>
+<div class="toolbar"><button onclick="showForm()">＋ Add a file</button><button class="secondary" onclick="exportData()">Export backup</button><button class="secondary" onclick="document.getElementById('importFile').click()">Import backup</button><input type="file" id="importFile" accept=".json" style="display:none" onchange="importData(event)"></div>
+<small id="count"></small>
+</div>
+<div id="formPanel" class="panel" style="display:none">
+<h2 id="formTitle">Add a file</h2>
+<input id="number" placeholder="File serial number (e.g. 001)" required>
+<input id="name" placeholder="File name" required>
+<div class="row"><input id="category" placeholder="Category (e.g. Personal, Legal)"><input id="rack" placeholder="Rack / cupboard"></div>
+<div class="row"><input id="shelf" placeholder="Shelf / location"><input id="date" placeholder="Year or date (optional)"></div>
+<textarea id="notes" rows="2" placeholder="Notes (optional)"></textarea>
+<button onclick="saveFile()">Save file</button><button class="secondary" onclick="hideForm()">Cancel</button>
+</div>
+<div id="list" class="panel"></div>
+<footer><small>Records are saved in this browser on this device. Export a backup regularly.</small></footer>
+</main>
+<script>
+let files=JSON.parse(localStorage.getItem('fileFinderRecords')||'[]'), editId=null;
+const $=id=>document.getElementById(id);
+function persist(){localStorage.setItem('fileFinderRecords',JSON.stringify(files));render()}
+function showForm(f=null){editId=f?.id||null;$('formPanel').style.display='block';$('formTitle').textContent=f?'Edit file':'Add a file';
+['number','name','category','rack','shelf','date','notes'].forEach(k=>$(k).value=f?.[k]||'');window.scrollTo({top:$('formPanel').offsetTop,behavior:'smooth'})}
+function hideForm(){$('formPanel').style.display='none'}
+function saveFile(){let n=$('number').value.trim(),name=$('name').value.trim();if(!n||!name){alert('Please enter both file number and file name.');return}
+let f={id:editId||Date.now().toString(),number:n,name,category:$('category').value.trim(),rack:$('rack').value.trim(),shelf:$('shelf').value.trim(),date:$('date').value.trim(),notes:$('notes').value.trim(),created:editId?(files.find(x=>x.id===editId)?.created||Date.now()):Date.now()};
+if(editId)files=files.map(x=>x.id===editId?f:x);else files.push(f);hideForm();persist()}
+function del(id){if(confirm('Delete this entry from the index? (The physical file is not affected)')){files=files.filter(x=>x.id!==id);persist()}}
+function render(){let q=$('search').value.toLowerCase(),cat=$('filter').value;
+let cats=[...new Set(files.map(x=>x.category).filter(Boolean))].sort();$('filter').innerHTML='<option value="">All categories</option>'+cats.map(c=>`<option ${cat===c?'selected':''} value="${esc(c)}">${esc(c)}</option>`).join('');
+let list=files.filter(f=>(!cat||f.category===cat)&&Object.values(f).some(v=>String(v).toLowerCase().includes(q)));
+let sort=$('sort').value;if(sort==='name')list.sort((a,b)=>a.name.localeCompare(b.name));else if(sort==='number')list.sort((a,b)=>a.number.localeCompare(b.number,undefined,{numeric:true}));else list.sort((a,b)=>b.created-a.created);
+$('count').textContent=` ${list.length} result(s) • ${files.length} indexed file(s)`;
+$('list').innerHTML=list.length?list.map(f=>`<div class="item"><div class="num">#${esc(f.number)}</div><h3>${esc(f.name)}</h3><div class="meta">${esc(f.category||'Uncategorized')} · ${esc(f.rack||'Rack not set')} · ${esc(f.shelf||'Shelf not set')}${f.date?' · '+esc(f.date):''}</div>${f.notes?`<p>${esc(f.notes)}</p>`:''}<button class="secondary" onclick="showForm(files.find(x=>x.id==='${f.id}'))">Edit</button><button class="danger" onclick="del('${f.id}')">Delete</button></div>`).join(''):'<div class="empty">No matching files yet. Add your first file above.</div>'}
+function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function exportData(){let blob=new Blob([JSON.stringify(files,null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='file-finder-backup.json';a.click();URL.revokeObjectURL(url)}
+function importData(e){let f=e.target.files[0];if(!f)return;let r=new FileReader();r.onload=()=>{try{let data=JSON.parse(r.result);if(!Array.isArray(data))throw Error();if(confirm('Import will replace your current index. Continue?')){files=data;persist()}}catch{alert('Invalid backup file.')}e.target.value=''};r.readAsText(f)}
+render();
+if("serviceWorker" in navigator){window.addEventListener("load",()=>navigator.serviceWorker.register("sw.js").catch(()=>{}));}
+</script>
+</body></html>
